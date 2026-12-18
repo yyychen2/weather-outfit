@@ -918,51 +918,104 @@
               legend: { display: false },
               tooltip: {
                 backgroundColor: '#2C2A29',
-                titleFont: { size: 11, weight: 'bold' },
-                bodyFont: { size: 11 },
-                padding: 8,
+                titleFont: { family: '"Noto Sans TC", sans-serif', size: 11 },
+                bodyFont: { family: '"Noto Sans TC", sans-serif', size: 11 },
                 callbacks: {
-                  title: (items) => `今日 ${items[0].label} 預報`,
-                  label: (ctx) => ctx.datasetIndex === 0 ? ` 溫度：${ctx.parsed.y}°C` : ` 降雨機率：${ctx.parsed.y}%`
+                  label: (ctx) => ctx.dataset.yAxisID === 'y'
+                    ? `溫度：${ctx.parsed.y}°C`
+                    : `降雨機率：${ctx.parsed.y}%`
                 }
               }
             },
             scales: {
               x: {
                 grid: { display: false },
-                ticks: {
-                  font: { size: 9, weight: 'bold' },
-                  color: '#4A4643',
-                  maxRotation: 0,
-                  autoSkip: true
-                }
+                ticks: { font: { size: 9 }, color: 'rgba(44,42,41,0.55)', maxRotation: 0 }
               },
               y: {
+                type: 'linear',
                 position: 'left',
                 grid: { color: 'rgba(44,42,41,0.06)' },
-                suggestedMin: (w.hourlyTemps.length ? Math.min(...w.hourlyTemps) : 16) - 2,
-                suggestedMax: (w.hourlyTemps.length ? Math.max(...w.hourlyTemps) : 24) + 2,
-                ticks: { font: { size: 9, weight: 'bold' }, color: '#C86D51', callback: v => `${v}°` }
+                ticks: { font: { size: 9 }, color: '#C86D51', callback: (v) => `${v}°` }
               },
               y1: {
+                type: 'linear',
                 position: 'right',
                 min: 0,
                 max: 100,
-                grid: { display: false },
-                ticks: { stepSize: 50, font: { size: 9, weight: 'bold' }, color: '#5E7C8D', callback: v => `${v}%` }
+                grid: { drawOnChartArea: false },
+                ticks: { font: { size: 9 }, color: '#5E7C8D', callback: (v) => `${v}%`, stepSize: 50 }
               }
             }
           }
         });
       }
 
+      // 氣象資料載入或更新後，同步刷新今日穿搭、海報、一週計畫與行李清單
       computeAndRenderOutfit();
       renderMagazineFallbackPoster();
       renderWeeklyPlan();
-      lucide.createIcons();
+      renderPackingList();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
     }
 
-    // ====== 呼叫 AI 生圖（虛擬替身模式，含指數退避重試與海報備援） ======
+    // ====== 呼叫 AI 生圖（虛擬替身模式，含英文提示詞轉譯與指數退避重試） ======
+    function getAgeSubjectEn(age, gender) {
+      const isF = gender === 'female';
+      const map = {
+        '0-2':   isF ? 'cute 1-year-old Taiwanese toddler baby girl' : 'cute 1-year-old Taiwanese toddler baby boy',
+        '3-6':   isF ? 'adorable 5-year-old Taiwanese little girl' : 'adorable 5-year-old Taiwanese little boy',
+        '7-12':  isF ? 'cheerful 10-year-old Taiwanese elementary school girl' : 'cheerful 10-year-old Taiwanese elementary school boy',
+        '13-15': isF ? 'youthful 14-year-old Taiwanese junior high school girl' : 'youthful 14-year-old Taiwanese junior high school boy',
+        '16-18': isF ? 'stylish 17-year-old Taiwanese high school girl' : 'stylish 17-year-old Taiwanese high school boy',
+        '18-22': isF ? 'young 20-year-old Taiwanese college woman' : 'young 20-year-old Taiwanese college man',
+        '23-26': isF ? '25-year-old Taiwanese young professional woman' : '25-year-old Taiwanese young professional man',
+        '27-31': isF ? '29-year-old Taiwanese woman' : '29-year-old Taiwanese man',
+        '32-37': isF ? 'elegant 35-year-old Taiwanese woman' : 'handsome 35-year-old Taiwanese man',
+        '38-44': isF ? 'mature 41-year-old Taiwanese woman' : 'mature 41-year-old Taiwanese man',
+        '45-54': isF ? 'graceful 50-year-old Taiwanese woman' : 'distinguished 50-year-old Taiwanese man',
+        '55-64': isF ? 'elegant 60-year-old Taiwanese senior woman' : 'refined 60-year-old Taiwanese senior man',
+        '65+':   isF ? 'kindly 68-year-old Taiwanese grandmother' : 'kindly 68-year-old Taiwanese grandfather'
+      };
+      return map[age] || (isF ? 'Taiwanese woman' : 'Taiwanese man');
+    }
+
+    function translateOutfitToEn(text) {
+      if (!text) return '';
+      const dict = [
+        ['我的衣櫃', ''], ['（', ' '], ['）', ' '], ['＋', ' and '], ['/', ' or '],
+        ['燕麥米', 'oatmeal beige'], ['奶油白', 'cream white'], ['純白', 'white'],
+        ['暖砂色', 'warm sand'], ['焦糖駝', 'camel'], ['焦糖棕', 'caramel brown'],
+        ['深摩卡', 'dark mocha'], ['淺霧灰', 'light grey'], ['深炭灰', 'charcoal grey'],
+        ['曜石黑', 'black'], ['莫蘭迪藍', 'muted slate blue'], ['丹寧藍', 'denim blue'],
+        ['海軍藍', 'navy blue'], ['鼠尾草綠', 'sage green'], ['常春藤綠', 'forest green'],
+        ['卡其軍綠', 'olive khaki'], ['奶油粉', 'dusty blush pink'], ['赤陶橘', 'terracotta'],
+        ['復古酒紅', 'burgundy'], ['暖芥黃', 'mustard yellow'],
+        ['米色', 'beige'], ['卡其', 'khaki'], ['黑色', 'black'], ['白色', 'white'], ['深灰', 'dark grey'], ['淺灰', 'light grey'],
+        ['長版風衣', 'long trench coat'], ['風衣', 'trench coat'], ['西裝外套', 'blazer'], ['衝鋒外套', 'waterproof windbreaker shell jacket'],
+        ['針織開襟', 'knit cardigan'], ['針織外套', 'knit cardigan'], ['開襟外套', 'cardigan'], ['牛仔外套', 'denim jacket'],
+        ['皮衣', 'leather jacket'], ['棒球外套', 'varsity jacket'], ['飛行夾克', 'bomber jacket'], ['羽絨背心', 'puffer vest'],
+        ['毛衣', 'sweater'], ['針織衫', 'knit sweater'], ['大學 T', 'sweatshirt'], ['衛衣', 'sweatshirt'], ['連帽', 'hooded '],
+        ['牛津紡', 'oxford '], ['條紋襯衫', 'striped shirt'], ['格紋襯衫', 'plaid shirt'], ['雪紡襯衫', 'chiffon blouse'], ['襯衫', 'shirt'],
+        ['包屁衣', 'baby onesie'], ['護肚', 'high-waist '], ['有機棉', 'organic cotton '], ['純棉', 'cotton '],
+        ['寬褲', 'wide-leg trousers'], ['牛仔褲', 'jeans'], ['西裝褲', 'tailored dress pants'], ['西褲', 'dress pants'],
+        ['工裝褲', 'cargo pants'], ['百褶裙', 'pleated skirt'], ['長裙', 'midi skirt'], ['短裙', 'mini skirt'],
+        ['瑜伽褲', 'leggings'], ['運動褲', 'jogger pants'], ['斜紋褲', 'chino pants'], ['軟棉褲', 'soft cotton pants'], ['長褲', 'pants'],
+        ['小白鞋', 'white minimalist sneakers'], ['樂福鞋', 'leather loafers'], ['樂福', 'loafers'], ['德訓鞋', 'retro trainers'],
+        ['帆布鞋', 'canvas sneakers'], ['短靴', 'ankle boots'], ['學步鞋', 'soft baby crib shoes'], ['健走鞋', 'comfortable walking shoes'],
+        ['慢跑鞋', 'running sneakers'], ['運動鞋', 'sneakers'], ['皮鞋', 'dress shoes'], ['瑪莉珍鞋', 'mary jane shoes'],
+        ['托特包', 'tote bag'], ['斜背包', 'crossbody bag'], ['腋下包', 'shoulder bag'], ['後背包', 'backpack'], ['小書包', 'mini backpack'],
+        ['棒球老帽', 'baseball cap'], ['漁夫帽', 'bucket hat'], ['摺疊傘', 'compact umbrella'], ['口水巾', 'cotton baby bib'], ['絲巾', 'silk scarf'],
+        ['外層', ''], ['中層', ''], ['內層', ''], ['免中層', '']
+      ];
+      let out = text;
+      for (const [zh, en] of dict) {
+        out = out.split(zh).join(` ${en} `);
+      }
+      // 過濾掉殘留的中文，避免混淆純英文生圖模型
+      return out.replace(/[\u4e00-\u9fff]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
     async function generateAiImage() {
       const o = state.currentOutfit;
       if (!o) return;
@@ -971,11 +1024,21 @@
 
       try {
         const apiKey = state.customApiKey || '';
-        const outfitDesc = o.layers.map(l => l.item).join(', ');
         const styleCfg = PHOTO_STYLE_CONFIG[state.photoStyle] || PHOTO_STYLE_CONFIG['台北街拍寫實'];
         const av = state.avatarSettings;
-        const genderEn = av.gender === 'female' ? 'Taiwanese woman' : 'Taiwanese man';
-        const prompt = `Full body fashion photo of a ${genderEn}, age ${state.prefs.age}, ${av.body}, ${av.hair}, ${av.hairColor}, ${av.skin}, style: ${o.style.name}, ${styleCfg.promptEn}, wearing: ${outfitDesc}, weather: ${state.weather.desc}.`;
+        const subjectEn = getAgeSubjectEn(state.prefs.age, av.gender);
+        const isChild = ['0-2', '3-6', '7-12'].includes(state.prefs.age);
+
+        const outerEn = translateOutfitToEn(o.layers[0]?.item) || 'stylish jacket';
+        const midEn = translateOutfitToEn(o.layers[1]?.item);
+        const baseEn = translateOutfitToEn(o.layers[2]?.item) || 'white cotton t-shirt';
+        const bottomEn = translateOutfitToEn(o.layers[3]?.item) || 'casual trousers';
+        const shoesEn = translateOutfitToEn(o.layers[4]?.item) || 'sneakers';
+        const paletteEn = (o.style.palette || []).map(c => translateOutfitToEn(c.name)).filter(Boolean).join(', ');
+
+        const wearingParts = [`outerwear: ${outerEn}`, midEn ? `mid layer: ${midEn}` : '', `inner top: ${baseEn}`, `bottom: ${bottomEn}`, `shoes: ${shoesEn}`].filter(Boolean).join('; ');
+        const bodyHairEn = isChild ? `${av.skin}` : `${av.body}, ${av.hair}, ${av.hairColor}, ${av.skin}`;
+        const prompt = `Full-body fashion lookbook photo of ONE ${subjectEn}, ${bodyHairEn}, accurately aged ${state.prefs.age} years old. Wearing: ${wearingParts}. Color palette: ${paletteEn}. ${styleCfg.promptEn}, realistic natural proportions, head-to-toe framing, high detail.`;
         const contentsPayload = [{ role: 'user', parts: [{ text: prompt }] }];
 
         const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
