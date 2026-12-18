@@ -46,8 +46,9 @@ exports.handler = async (event) => {
 
     // ====== 分支 A：生圖請求 -> 改走 Cloudflare Workers AI（免費免綁卡） ======
     if (isImageReq) {
-      const cfAccountId = process.env.CF_ACCOUNT_ID;
-      const cfApiToken = process.env.CF_API_TOKEN;
+      // 去除複製時可能多帶到的前後空白或換行
+      const cfAccountId = (process.env.CF_ACCOUNT_ID || '').trim();
+      const cfApiToken = (process.env.CF_API_TOKEN || '').trim();
 
       if (!cfAccountId || !cfApiToken) {
         return {
@@ -59,9 +60,10 @@ exports.handler = async (event) => {
         };
       }
 
-      // 從前端傳來的 Gemini payload 取出文字提示詞
-      const promptText = payload?.contents?.[0]?.parts?.find((p) => p && p.text)?.text ||
+      // 從前端傳來的 Gemini payload 取出文字提示詞，並限制長度在 Cloudflare 上限 2048 字元內
+      const rawPrompt = payload?.contents?.[0]?.parts?.find((p) => p && p.text)?.text ||
         'Full body fashion lookbook photo, stylish modern outfit, soft natural daylight';
+      const promptText = rawPrompt.trim().slice(0, 2048);
 
       const cfUrl = `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
       const cfRes = await fetch(cfUrl, {
@@ -72,7 +74,8 @@ exports.handler = async (event) => {
         },
         body: JSON.stringify({
           prompt: promptText,
-          num_steps: 4
+          // FLUX.1 [schnell] 的官方參數名稱為 steps（上限 8），傳入 num_steps 會回傳 400
+          steps: 4
         })
       });
 
@@ -93,7 +96,7 @@ exports.handler = async (event) => {
           statusCode: cfRes.status || 502,
           headers: jsonHeaders,
           body: JSON.stringify({
-            error: cfData?.errors?.[0]?.message || 'Cloudflare 生圖失敗'
+            error: cfData?.errors?.[0]?.message || cfRaw || 'Cloudflare 生圖失敗'
           })
         };
       }
@@ -122,8 +125,8 @@ exports.handler = async (event) => {
     }
 
     // ====== 分支 B：非生圖請求（如拍照辨識衣服）-> 繼續走 Gemini API ======
-    // 讀取 Netlify 後台環境變數中的 Gemini API Key
-    const apiKey = process.env.GEMINI_API_KEY;
+    // 讀取 Netlify 後台環境變數中的 Gemini API Key（同步去除多餘空白）
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
       return {
         statusCode: 500,
