@@ -342,7 +342,7 @@
           </section>
         </div>
 
-        <!-- 右欄：AI 模擬圖與虛擬試衣間 -->
+        <!-- 右欄：AI 模擬圖與虛擬替身設定 -->
         <aside class="lg:col-span-5 space-y-5">
           <div class="glass-card rounded-3xl p-5 shadow-sm space-y-4 sticky top-20">
             <div class="flex items-center justify-between">
@@ -350,7 +350,7 @@
                 <h3 class="text-sm font-black flex items-center gap-1.5">
                   <i data-lucide="camera" class="w-4 h-4 text-terracotta"></i>AI 穿搭模擬圖
                 </h3>
-                <p class="text-[11px] text-charcoal/55 mt-0.5">先挑選畫風與試穿模式，再按下方生成</p>
+                <p class="text-[11px] text-charcoal/55 mt-0.5">先挑選畫風與虛擬替身，再按下方生成</p>
               </div>
               <span id="render-engine-badge" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sage/15 text-sage">雜誌海報已就緒</span>
             </div>
@@ -375,13 +375,13 @@
                 <div class="text-[11px] font-bold text-charcoal/70 flex items-center gap-1">
                   <span class="w-4 h-4 rounded-full bg-morandi text-white text-[10px] inline-flex items-center justify-center">2</span>
                   AI 虛擬試衣間
-                </div>
-                <div class="flex bg-cream p-0.5 rounded-xl border border-charcoal/10">
-                  <button type="button" data-tryon="avatar" class="tryon-mode-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-charcoal text-cream transition-all">虛擬替身</button>
-                  <button type="button" data-tryon="photo" class="tryon-mode-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-charcoal/60 transition-all">上傳本人照</button>
-                </div>
+            <!-- 2. 虛擬替身設定 -->
+            <div class="space-y-2.5 pt-2 border-t border-charcoal/10">
+              <div class="text-[11px] font-bold text-charcoal/70 flex items-center gap-1">
+                <span class="w-4 h-4 rounded-full bg-morandi text-white text-[10px] inline-flex items-center justify-center">2</span>
+                設定虛擬替身
               </div>
-              <!-- 模式 A：虛擬替身設定（先選性別再給對應選項） -->
+              <!-- 虛擬替身設定（先選性別再給對應選項） -->
               <div id="tryon-avatar-panel" class="space-y-2.5 bg-cream/70 p-3 rounded-2xl border border-charcoal/5">
                 <div class="space-y-1">
                   <div class="text-[10px] font-bold text-charcoal/55">選擇替身性別</div>
@@ -416,23 +416,6 @@
                       <option value="healthy wheat skin tone">健康小麥</option>
                     </select>
                   </div>
-                </div>
-              </div>
-
-              <!-- 模式 B：上傳本人照片試穿 -->
-              <div id="tryon-photo-panel" class="hidden space-y-2 bg-cream/70 p-3 rounded-2xl border border-charcoal/5">
-                <label class="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-xl border-2 border-dashed border-morandi/30 bg-white hover:bg-morandi/5 cursor-pointer transition-all text-center">
-                  <i data-lucide="upload-cloud" class="w-5 h-5 text-morandi"></i>
-                  <span id="user-photo-label" class="text-[11px] font-bold text-charcoal/75">點擊上傳正面/全身照</span>
-                  <span class="text-[10px] text-charcoal/45">照片僅用於本次 AI 試穿生成</span>
-                  <input id="user-photo-upload" type="file" accept="image/*" class="hidden" />
-                </label>
-                <div id="user-photo-preview-wrap" class="hidden flex items-center justify-between bg-white px-2.5 py-1.5 rounded-xl border border-charcoal/10">
-                  <div class="flex items-center gap-2">
-                    <img id="user-photo-thumb" src="" alt="本人照片預覽" class="w-8 h-8 rounded-lg object-cover border border-charcoal/10" />
-                    <span class="text-[11px] font-bold text-sage">已載入照片，可按生成</span>
-                  </div>
-                  <button id="btn-clear-user-photo" type="button" class="text-[10px] font-bold text-terracotta hover:underline">移除</button>
                 </div>
               </div>
             </div>
@@ -873,7 +856,6 @@
       styleCategoryFilter: '全部',
       proposalIndex: 0,
       photoStyle: '台北街拍寫實',
-      tryOnMode: 'avatar',
       avatarSettings: {
         gender: 'female',
         body: 'slender average build',
@@ -881,8 +863,6 @@
         hairColor: 'natural black hair',
         skin: 'natural warm Asian skin tone'
       },
-      userPhotoBase64: null,
-      userPhotoMime: 'image/jpeg',
       customApiKey: localStorage.getItem('aw_gemini_api_key') || '',
       wardrobe: JSON.parse(localStorage.getItem('aw_wardrobe') || 'null') || DEFAULT_WARDROBE,
       favorites: JSON.parse(localStorage.getItem('aw_favorites') || '[]'),
@@ -1005,21 +985,21 @@
         const styleCfg = PHOTO_STYLE_CONFIG[state.photoStyle] || PHOTO_STYLE_CONFIG['台北街拍寫實'];
         let contentsPayload = [];
 
-        if (state.tryOnMode === 'photo' && state.userPhotoBase64) {
-          const tryOnPrompt = `Keep the person's face, hairstyle, and identity from the uploaded photo. Dress this person in the following outfit: ${outfitDesc}. Style: ${o.style.name}, ${styleCfg.promptEn}. Full body photo, weather: ${state.weather.desc}.`;
-          contentsPayload = [{
-            role: 'user',
-            parts: [
-              { text: tryOnPrompt },
-              { inlineData: { mimeType: state.userPhotoMime, data: state.userPhotoBase64 } }
-            ]
-          }];
-        } else {
-          const av = state.avatarSettings;
-          const genderEn = av.gender === 'female' ? 'Taiwanese woman' : 'Taiwanese man';
-          const prompt = `Full body fashion photo of a ${genderEn}, age ${state.prefs.age}, ${av.body}, ${av.hair}, ${av.hairColor}, ${av.skin}, style: ${o.style.name}, ${styleCfg.promptEn}, wearing: ${outfitDesc}, weather: ${state.weather.desc}.`;
-          contentsPayload = [{ role: 'user', parts: [{ text: prompt }] }];
-        }
+    // ====== 呼叫 AI 生圖（虛擬替身模式，含指數退避重試與海報備援） ======
+    async function generateAiImage() {
+      const o = state.currentOutfit;
+      if (!o) return;
+      const overlay = document.getElementById('ai-loading-overlay');
+      overlay.classList.remove('hidden');
+
+      try {
+        const apiKey = state.customApiKey || '';
+        const outfitDesc = o.layers.map(l => l.item).join(', ');
+        const styleCfg = PHOTO_STYLE_CONFIG[state.photoStyle] || PHOTO_STYLE_CONFIG['台北街拍寫實'];
+        const av = state.avatarSettings;
+        const genderEn = av.gender === 'female' ? 'Taiwanese woman' : 'Taiwanese man';
+        const prompt = `Full body fashion photo of a ${genderEn}, age ${state.prefs.age}, ${av.body}, ${av.hair}, ${av.hairColor}, ${av.skin}, style: ${o.style.name}, ${styleCfg.promptEn}, wearing: ${outfitDesc}, weather: ${state.weather.desc}.`;
+        const contentsPayload = [{ role: 'user', parts: [{ text: prompt }] }];
 
         const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
         let data = null;
@@ -1061,7 +1041,7 @@
         const part = data?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
         if (!part) throw new Error('API 未回傳影像，自動切換為海報引擎');
         document.getElementById('ai-preview-img').src = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
-        document.getElementById('render-engine-badge').textContent = state.tryOnMode === 'photo' && state.userPhotoBase64 ? 'AI 本人照試穿' : 'AI 虛擬替身照';
+        document.getElementById('render-engine-badge').textContent = 'AI 虛擬替身照';
         showToast('已成功生成專屬 AI 仿真人穿搭照！', 'success');
       } catch (e) {
         renderMagazineFallbackPoster();
@@ -1929,20 +1909,7 @@
         a.click();
       });
 
-      // AI 虛擬試衣間模式切換 & 替身設定
-      document.querySelectorAll('.tryon-mode-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          state.tryOnMode = btn.dataset.tryon;
-          document.querySelectorAll('.tryon-mode-btn').forEach(b => {
-            b.className = b === btn
-              ? 'tryon-mode-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-charcoal text-cream transition-all'
-              : 'tryon-mode-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-charcoal/60 transition-all';
-          });
-          document.getElementById('tryon-avatar-panel').classList.toggle('hidden', state.tryOnMode !== 'avatar');
-          document.getElementById('tryon-photo-panel').classList.toggle('hidden', state.tryOnMode !== 'photo');
-        });
-      });
-
+      // 虛擬替身設定
       document.querySelectorAll('.avatar-gender-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           state.avatarSettings.gender = btn.dataset.avatarGender;
@@ -1960,30 +1927,6 @@
           const map = { 'avatar-body': 'body', 'avatar-hair': 'hair', 'avatar-hair-color': 'hairColor', 'avatar-skin': 'skin' };
           state.avatarSettings[map[id]] = e.target.value;
         });
-      });
-
-      document.getElementById('user-photo-upload').addEventListener('change', (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          const dataUrl = ev.target.result;
-          const parts = dataUrl.split(',');
-          state.userPhotoMime = file.type || 'image/jpeg';
-          state.userPhotoBase64 = parts[1];
-          document.getElementById('user-photo-thumb').src = dataUrl;
-          document.getElementById('user-photo-preview-wrap').classList.remove('hidden');
-          document.getElementById('user-photo-label').textContent = '已上傳照片（點擊可更換）';
-          showToast('本人照片已載入！點擊「生成仿真人穿搭」即可試穿', 'success');
-        };
-        reader.readAsDataURL(file);
-      });
-
-      document.getElementById('btn-clear-user-photo').addEventListener('click', () => {
-        state.userPhotoBase64 = null;
-        document.getElementById('user-photo-upload').value = '';
-        document.getElementById('user-photo-preview-wrap').classList.add('hidden');
-        document.getElementById('user-photo-label').textContent = '點擊上傳正面/全身照';
       });
 
       // 新增單品 & 模擬拍照辨識
