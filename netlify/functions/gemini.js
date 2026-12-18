@@ -1,7 +1,8 @@
 /**
- * Netlify Serverless Function 代理轉發 Gemini API（CommonJS 相容版）
- * 用途：將 GEMINI_API_KEY 安全地藏在 Netlify 後端環境變數中，
- * 讓訪客開啟網頁免填 Key 也能直接使用 AI 生圖與衣服辨識功能。
+ * Netlify Serverless Function 代理轉發（CommonJS 相容版）
+ * 用途：
+ * 1. 生圖請求：改接 Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell) 免綁卡免費生圖。
+ * 2. 辨識請求：繼續使用 Gemini API（將 GEMINI_API_KEY 藏在後端環境變數中）。
  */
 exports.handler = async (event) => {
   // 統一回傳 JSON 格式的標頭
@@ -17,16 +18,6 @@ exports.handler = async (event) => {
   }
 
   try {
-    // 讀取 Netlify 後台環境變數中的 Gemini API Key
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return {
-        statusCode: 500,
-        headers: jsonHeaders,
-        body: JSON.stringify({ error: '後端尚未設定環境變數 GEMINI_API_KEY' })
-      };
-    }
-
     // 解析前端傳來的模型名稱與請求內容
     let parsedBody = {};
     try {
@@ -53,24 +44,103 @@ exports.handler = async (event) => {
       Array.isArray(payload?.generationConfig?.responseModalities) &&
       payload.generationConfig.responseModalities.includes('IMAGE');
 
-    // 預設模型設定（文字／辨識與生圖各自對應穩定模型）
-    const targetModel = model || (isImageReq ? 'gemini-3.1-flash-image' : 'gemini-3-flash-preview');
+    // ====== 分支 A：生圖請求 -> 改走 Cloudflare Workers AI（免費免綁卡） ======
+    if (isImageReq) {
+      const cfAccountId = process.env.CF_ACCOUNT_ID;
+      const cfApiToken = process.env.CF_API_TOKEN;
+
+      if (!cfAccountId || !cfApiToken) {
+        return {
+          statusCode: 500,
+          headers: jsonHeaders,
+          body: JSON.stringify({
+            error: '後端尚未設定 Cloudflare 環境變數 (CF_ACCOUNT_ID 或 CF_API_TOKEN)'
+          })
+        };
+      }
+
+      // 從前端傳來的 Gemini payload 取出文字提示詞
+      const promptText = payload?.contents?.[0]?.parts?.find((p) => p && p.text)?.text ||
+        'Full body fashion lookbook photo, stylish modern outfit, soft natural daylight';
+
+      const cfUrl = `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
+      const cfRes = await fetch(cfUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${cfApiToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          prompt: promptText,
+          num_steps: 4
+        })
+      });
+
+      const cfRaw = await cfRes.text();
+      let cfData = null;
+      try {
+        cfData = JSON.parse(cfRaw);
+      } catch (e) {
+        return {
+          statusCode: 502,
+          headers: jsonHeaders,
+          body: JSON.stringify({ error: cfRaw || 'Cloudflare Workers AI 回傳非 JSON 內容' })
+        };
+      }
+
+      if (!cfRes.ok || !cfData?.result?.image) {
+        return {
+          statusCode: cfRes.status || 502,
+          headers: jsonHeaders,
+          body: JSON.stringify({
+            error: cfData?.errors?.[0]?.message || 'Cloudflare 生圖失敗'
+          })
+        };
+      }
+
+      // 將 Cloudflare 回傳的 Base64 圖片包裝成前端原本預期的 Gemini 格式（前端免改程式！）
+      return {
+        statusCode: 200,
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'image/jpeg',
+                      data: cfData.result.image
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        })
+      };
+    }
+
+    // ====== 分支 B：非生圖請求（如拍照辨識衣服）-> 繼續走 Gemini API ======
+    // 讀取 Netlify 後台環境變數中的 Gemini API Key
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return {
+        statusCode: 500,
+        headers: jsonHeaders,
+        body: JSON.stringify({ error: '後端尚未設定環境變數 GEMINI_API_KEY' })
+      };
+    }
+
+    // 預設模型設定（辨識衣服使用穩定文字/視覺模型）
+    const targetModel = model || 'gemini-3-flash-preview';
 
     // 依序嘗試候選模型（去除重複與空值），提高不同帳號與區域的成功率
-    const candidateModels = (
-      isImageReq
-        ? [
-            targetModel,
-            'gemini-3.1-flash-image',
-            'gemini-3.1-flash-lite-image',
-            'gemini-2.5-flash-image'
-          ]
-        : [
-            targetModel,
-            'gemini-3-flash-preview',
-            'gemini-2.5-flash'
-          ]
-    ).filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+    const candidateModels = [
+      targetModel,
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash'
+    ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
 
     let lastStatus = 500;
     let lastData = null;
@@ -85,7 +155,6 @@ exports.handler = async (event) => {
           body: JSON.stringify(payload)
         });
 
-        // 先讀取文字再嘗試解析 JSON，避免遇到非 JSON 錯誤頁導致程式直接崩潰
         const rawText = await res.text();
         let data = null;
         try {
@@ -98,26 +167,11 @@ exports.handler = async (event) => {
         lastData = data;
 
         if (res.ok) {
-          // 非生圖請求（如衣服辨識）直接回傳結果
-          if (!isImageReq) {
-            return {
-              statusCode: 200,
-              headers: jsonHeaders,
-              body: JSON.stringify(data)
-            };
-          }
-
-          // 生圖請求須確認回應內確實包含 inlineData 圖片資料才算成功
-          const hasImage = data?.candidates?.[0]?.content?.parts?.some(
-            (part) => part && part.inlineData && part.inlineData.data
-          );
-          if (hasImage) {
-            return {
-              statusCode: 200,
-              headers: jsonHeaders,
-              body: JSON.stringify(data)
-            };
-          }
+          return {
+            statusCode: 200,
+            headers: jsonHeaders,
+            body: JSON.stringify(data)
+          };
         }
       } catch (fetchErr) {
         lastStatus = 502;
