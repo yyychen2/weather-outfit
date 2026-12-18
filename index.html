@@ -369,12 +369,6 @@
               </div>
             </div>
 
-            <!-- 2. AI 虛擬試衣間：上傳本人照 / 虛擬替身設定 -->
-            <div class="space-y-2.5 pt-2 border-t border-charcoal/10">
-              <div class="flex items-center justify-between gap-2">
-                <div class="text-[11px] font-bold text-charcoal/70 flex items-center gap-1">
-                  <span class="w-4 h-4 rounded-full bg-morandi text-white text-[10px] inline-flex items-center justify-center">2</span>
-                  AI 虛擬試衣間
             <!-- 2. 虛擬替身設定 -->
             <div class="space-y-2.5 pt-2 border-t border-charcoal/10">
               <div class="text-[11px] font-bold text-charcoal/70 flex items-center gap-1">
@@ -967,23 +961,6 @@
       renderWeeklyPlan();
       lucide.createIcons();
     }
-
-    // ====== 呼叫 Gemini AI 生圖（支援虛擬替身與本人照試穿，含指數退避重試與海報備援） ======
-    async function generateAiImage() {
-      const o = state.currentOutfit;
-      if (!o) return;
-      if (state.tryOnMode === 'photo' && !state.userPhotoBase64) {
-        showToast('請先上傳您的正面/全身照，或切換回「虛擬替身」模式', 'error');
-        return;
-      }
-      const overlay = document.getElementById('ai-loading-overlay');
-      overlay.classList.remove('hidden');
-
-      try {
-        const apiKey = state.customApiKey || '';
-        const outfitDesc = o.layers.map(l => l.item).join(', ');
-        const styleCfg = PHOTO_STYLE_CONFIG[state.photoStyle] || PHOTO_STYLE_CONFIG['台北街拍寫實'];
-        let contentsPayload = [];
 
     // ====== 呼叫 AI 生圖（虛擬替身模式，含指數退避重試與海報備援） ======
     async function generateAiImage() {
